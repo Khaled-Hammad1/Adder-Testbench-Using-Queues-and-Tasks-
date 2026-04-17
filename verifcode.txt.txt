@@ -1,0 +1,124 @@
+module adder_tb;
+
+  localparam WIDTH = 8;
+
+  logic clk;
+  logic reset;
+  logic [WIDTH-1:0] in1, in2;
+  logic [WIDTH:0]   sum;
+
+  // Queues
+  logic [WIDTH-1:0] in_q1[$];
+  logic [WIDTH-1:0] in_q2[$];
+  logic [WIDTH:0]   expected_q[$];
+  logic [WIDTH:0]   out_q[$];
+
+  int error_count = 0;
+  int i;
+
+  // DUT
+  adder #(
+    .WIDTH(WIDTH)
+  ) dut (
+    .clk   (clk),
+    .reset (reset),
+    .in1   (in1),
+    .in2   (in2),
+    .sum   (sum)
+  );
+  
+  initial begin
+    $fsdbDumpfile("waves.fsdb");
+    $fsdbDumpvars(0, adder_tb.sv);
+  end
+  // Clock
+  initial clk = 0;
+  always #5 clk = ~clk;
+
+  initial begin
+    in1 = 0;
+    in2 = 0;
+    reset = 1;
+
+    // fill queues with 100 random values
+    for (i = 0; i < 100; i++) begin
+      logic [WIDTH-1:0] a, b;
+      a = $urandom_range((1<<WIDTH)-1, 0);
+      b = $urandom_range((1<<WIDTH)-1, 0);
+
+      in_q1.push_back(a);
+      in_q2.push_back(b);
+      expected_q.push_back(a + b);
+    end
+
+    // hold reset for 2 cycles
+    repeat (2) @(posedge clk);
+    reset = 0;
+
+    fork
+      driver();
+      monitor();
+      checker();
+    join
+  end
+
+  // Driver
+  task driver();
+    logic [WIDTH-1:0] a, b;
+    begin
+      while (in_q1.size() > 0 && in_q2.size() > 0) begin
+        a = in_q1.pop_front();
+        b = in_q2.pop_front();
+
+        @(negedge clk);
+        in1 = a;
+        in2 = b;
+      end
+
+      @(negedge clk);
+      in1 = '0;
+      in2 = '0;
+    end
+  endtask
+
+  // Monitor
+  task monitor();
+    begin
+      wait (reset == 0);
+      repeat (5) @(posedge clk);
+
+      for (int j = 0; j < 100; j++) begin
+        @(negedge clk);
+        out_q.push_back(sum);
+      end
+    end
+  endtask
+
+  // Checker
+  task checker();
+    logic [WIDTH:0] exp_val;
+    logic [WIDTH:0] out_val;
+    begin
+      for (int j = 0; j < 100; j++) begin
+        wait (out_q.size() > 0);
+
+        exp_val = expected_q.pop_front();
+        out_val = out_q.pop_front();
+
+        if (out_val !== exp_val) begin
+          $display("ERROR at sample %0d: expected = %0d, got = %0d",
+                    j, exp_val, out_val);
+          error_count++;
+        end
+      end
+
+      if (error_count == 0)
+        $display("TEST PASSED");
+      else
+        $display("TEST FAILED with %0d errors", error_count);
+
+      $finish;
+    end
+  endtask
+
+endmodule
